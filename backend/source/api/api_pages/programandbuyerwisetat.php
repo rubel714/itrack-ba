@@ -13,6 +13,9 @@ switch ($task) {
 	case "getDataByBuyerList":
 		$returnData = getDataByBuyerList($data);
 		break;
+	case "getDataByReviewerList":
+		$returnData = getDataByReviewerList($data);
+		break;
 
 	default:
 		echo "{failure:true}";
@@ -307,6 +310,135 @@ function GroupByBuyerArray($ArrayBase)
 
 	// Reindex array (optional)
 	// $array2 = array_values($result);
+
+	return $result;
+}
+
+function getDataByReviewerList($data)
+{
+	try {
+		$dbh = new Db();
+
+		$StartDate = trim($data->StartDate);
+		$EndDate = trim($data->EndDate) . " 23:59:59";
+
+		$query = "SELECT a.TransactionId, a.ProgramId, b.ProgramName, a.LocalReviewerId AS ReviewerId, c.UserName AS ReviewerName, b.TATDayTypeId,
+		 0 ReportReleased, 0 CurrentTAT, 
+		b.StandardTATDay, a.AuditEndDate, a.ReleaseDate, 0 CalDiffDaysAuditEndDateReleaseDate
+			FROM `t_transaction` a
+			INNER JOIN t_program b ON a.ProgramId=b.ProgramId
+			INNER JOIN t_users c ON a.LocalReviewerId=c.UserId
+			where (a.ReleaseDate between '$StartDate' and '$EndDate')
+			and a.AuditEndDate is not null
+			and a.ReleaseDate is not null;";
+		$resultdata = $dbh->query($query);
+
+		$dataList = array();
+		$programWiseTAT = array();
+		foreach ($resultdata as $row) {
+
+			$AuditEndDate = $row['AuditEndDate'];
+			$ReleaseDate = $row['ReleaseDate'];
+			$TATDayTypeId = $row['TATDayTypeId'];
+
+			$programWiseTAT[$row['ProgramId']] = $row['StandardTATDay'];
+
+			if ($TATDayTypeId == 1) {
+				//Calendar day
+				if ($AuditEndDate !== $ReleaseDate) {
+					$diff = (new DateTime($AuditEndDate))->diff(new DateTime($ReleaseDate));
+					$row['CalDiffDaysAuditEndDateReleaseDate'] = (int)$diff->format("%R%a"); //-15 or +15
+				}
+
+			} else if ($TATDayTypeId == 2) {
+				//working day
+
+				$workingDays = 0;
+				while ($AuditEndDate < $ReleaseDate) {
+					// Move to next day
+					$AuditEndDate = date('Y-m-d', strtotime($AuditEndDate . ' +1 day'));
+
+					$sql = "select COUNT(*) as cnt	from t_holiday where DayType = 'holiday' and HoliDate = '$AuditEndDate';";
+					$resultdata1 = $dbh->query($sql);
+					if ($resultdata1[0]['cnt'] > 0) {
+						continue; // skip holiday
+					}
+
+					// Count valid working day
+					$workingDays++;
+				}
+
+				$row['CalDiffDaysAuditEndDateReleaseDate'] = $workingDays;
+			}
+
+			$dataList[] = $row;
+		}
+
+		$dataListMatrix = GroupByReviewerArray($dataList);
+
+		$dataListMatrixFinal = array();
+		$totalReportReleased = 0;
+		$totalCurrentTAT = 0;
+
+		foreach ($dataListMatrix as $row) {
+
+			// Totals for the footer: total TAT days / total reports released
+			$totalCurrentTAT += $row['CalDiffDaysAuditEndDateReleaseDate'];
+			$totalReportReleased += $row['ReportReleased'];
+
+			if ($row['CalDiffDaysAuditEndDateReleaseDate'] > 0 && $row['ReportReleased'] > 0) {
+				$row['CurrentTAT'] = round($row['CalDiffDaysAuditEndDateReleaseDate'] / $row['ReportReleased'], 2);
+			}
+
+			if ($row['StandardTATDay'] > 0 && $row['ReportReleased'] > 0) {
+				$row['StandardTATDay'] = round($row['StandardTATDay'] / $row['ReportReleased'], 2);
+			}
+
+			$dataListMatrixFinal[] = $row;
+		}
+
+		$averageStandardTAT = count($programWiseTAT) > 0 ? round(array_sum($programWiseTAT) / count($programWiseTAT), 2) : 0;
+
+		$returnData = [
+			"success" => 1,
+			"status" => 200,
+			"message" => "",
+			"datalist" => [
+				"data" => $dataListMatrixFinal,
+				"TotalCurrentTAT" => $totalCurrentTAT,
+				"TotalReportReleased" => $totalReportReleased,
+				"AverageStandardTAT" => $averageStandardTAT
+			]
+		];
+	} catch (PDOException $e) {
+		$returnData = msg(0, 500, $e->getMessage());
+	}
+
+	return $returnData;
+}
+
+
+function GroupByReviewerArray($ArrayBase)
+{
+	$result = [];
+	foreach ($ArrayBase as $row) {
+		$key = $row['ReviewerId'];
+
+		if (!isset($result[$key])) {
+			$result[$key] = [
+				"ReviewerId" => $row['ReviewerId'],
+				"ReviewerName" => $row['ReviewerName'],
+				"ReportReleased" => 0,
+				"CurrentTAT" => 0,
+				"StandardTATDay" => 0,
+				"CalDiffDaysAuditEndDateReleaseDate" => 0
+			];
+		}
+
+		$result[$key]['ReportReleased'] += 1;
+		$result[$key]['StandardTATDay'] += $row['StandardTATDay'];
+		$result[$key]['CalDiffDaysAuditEndDateReleaseDate'] += $row['CalDiffDaysAuditEndDateReleaseDate'];
+	}
 
 	return $result;
 }
