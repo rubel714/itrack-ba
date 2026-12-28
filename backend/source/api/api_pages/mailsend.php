@@ -66,8 +66,7 @@ try {
     // Sender
     $mail->setFrom('do_not_reply@ng-ssl.com', 'BGD BA Audit Admin'); // from email and name
 
-    $extraCCEmail = array("akter.hossain@intertek.com"=>"Akter Hossain");   
-
+    $extraCCEmail = array("akter.hossain@intertek.com"=>"Akter Hossain","maria.titly@intertek.com"=>"Maria");
 
     $sql = "select ifnull(a.CoordinatorId,0) CoordinatorId, ifnull(a.LeadAuditorId,0) LeadAuditorId, 
         REPLACE(a.TeamAuditorIds, '" . '"' . "', '') as TeamAuditorIds, a.AttachedDocuments, a.AssessmentNo,
