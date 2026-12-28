@@ -327,7 +327,7 @@ function getDataByReviewerList($data)
 		b.StandardTATDay, a.AuditEndDate, a.ReleaseDate, 0 CalDiffDaysAuditEndDateReleaseDate
 			FROM `t_transaction` a
 			INNER JOIN t_program b ON a.ProgramId=b.ProgramId
-			INNER JOIN t_users c ON a.LocalReviewerId=c.UserId
+			LEFT JOIN t_users c ON a.LocalReviewerId=c.UserId
 			where (a.ReleaseDate between '$StartDate' and '$EndDate')
 			and a.AuditEndDate is not null
 			and a.ReleaseDate is not null;";
@@ -421,13 +421,15 @@ function getDataByReviewerList($data)
 function GroupByReviewerArray($ArrayBase)
 {
 	$result = [];
+	$blankKey = 0; // transactions that have no reviewer assigned
 	foreach ($ArrayBase as $row) {
-		$key = $row['ReviewerId'];
+		$isBlank = ($row['ReviewerName'] === null || trim($row['ReviewerName']) === '');
+		$key = $isBlank ? $blankKey : $row['ReviewerId'];
 
 		if (!isset($result[$key])) {
 			$result[$key] = [
-				"ReviewerId" => $row['ReviewerId'],
-				"ReviewerName" => $row['ReviewerName'],
+				"ReviewerId" => $isBlank ? null : $row['ReviewerId'],
+				"ReviewerName" => $isBlank ? "(Blank)" : $row['ReviewerName'],
 				"ReportReleased" => 0,
 				"CurrentTAT" => 0,
 				"StandardTATDay" => 0,
@@ -438,6 +440,13 @@ function GroupByReviewerArray($ArrayBase)
 		$result[$key]['ReportReleased'] += 1;
 		$result[$key]['StandardTATDay'] += $row['StandardTATDay'];
 		$result[$key]['CalDiffDaysAuditEndDateReleaseDate'] += $row['CalDiffDaysAuditEndDateReleaseDate'];
+	}
+
+	// Keep the blank reviewer row at the bottom of the list
+	if (isset($result[$blankKey])) {
+		$blankRow = $result[$blankKey];
+		unset($result[$blankKey]);
+		$result[$blankKey] = $blankRow;
 	}
 
 	return $result;
